@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BluShield Platform</title>
+    <!-- We removed Google Fonts to rely on system fonts (SF Pro, Apple-like) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.7.1/nouislider.min.css"/>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.7.1/nouislider.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@formkit/auto-animate@0.8.1/index.umd.min.js"></script>
+</head>
+<body x-data="churnSim" class="fade-up">
+
+    <!-- HIDDEN BACKEND COMMUNICATION DIV -->
+    <div style="display:none;" id="backend-data">
+        {% if error %}
+            <div id="api-error-data" data-error="{{ error }}"></div>
+        {% endif %}
+        {% if result %}
+            <div id="api-response-data" 
+                 data-prob="{{ result.probability }}" 
+                 data-class="{{ result.status_class }}" 
+                 data-prediction="{{ result.prediction }}" 
+                 data-tone="{{ result.tone }}">
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- TOP BAR -->
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <i data-lucide="activity" style="color: var(--accent);"></i>
+        <span class="app-title">BluShield Command Center</span>
+      </div>
+      <div class="top-bar-right">
+        <span class="session-timer" x-text="sessionTime"></span>
+        <span class="status-dot"></span>
+        <span class="status-label">Live</span>
+      </div>
+    </header>
+
+    <div class="main-wrapper">
+        <form id="churn-form" method="post" @submit.prevent>
+            <div class="command-grid">
+                
+                <!-- PANEL 1 - PROFILE -->
+                <div class="panel panel-profile profile-card" :class="{ 'critical': churnPct > 80, 'saved': retainedBadge }">
+                    <div class="retained-badge animate__animated" :class="retainedBadge ? 'anim-retained' : ''" x-show="retainedBadge">✓ RETAINED</div>
+                    
+                    <div class="avatar-wrapper" :class="riskClass">
+                        <i data-lucide="user"></i>
+                    </div>
+                    <div class="customer-id">Simulation Target</div>
+                    <div class="customer-status">Active Session</div>
+                    
+                    <div class="loyalty-bar-container">
+                        <div class="loyalty-bar-fill" :style="`width: ${100 - churnPct}%; background: ${getRiskColor(churnPct)}`"></div>
+                    </div>
+                    <div class="risk-label" x-text="`RISK LEVEL: ${riskLevel}`"></div>
+                    
+                    <div class="badges">
+                        <div class="badge">Segment: Core</div>
+                        <div class="badge" x-text="contractVal"></div>
+                    </div>
+                </div>
+
+                <!-- PANEL 2 - CONTROLS -->
+                <div class="panel panel-controls" id="controls-container">
+                    <h2><i data-lucide="sliders" style="color: var(--accent);"></i> Parameter Controls</h2>
+                    
+                    <!-- Section A: Demographics -->
+                    <div>
+                        <div class="section-header" @click="secA = !secA">
+                            <div class="section-title"><i data-lucide="users"></i> Demographics</div>
+                            <i :data-lucide="secA ? 'chevron-down' : 'chevron-right'"></i>
+                        </div>
+                        <div class="section-content" x-show="secA">
+                            <div class="control-group">
+                                <label>Gender</label>
+                                <select name="gender" @change="autoPredict">
+                                    <option value="Female" {% if form_values.get('gender', 'Female') == 'Female' %}selected{% endif %}>Female</option>
+                                    <option value="Male" {% if form_values.get('gender') == 'Male' %}selected{% endif %}>Male</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Senior Citizen</label>
+                                <select name="SeniorCitizen" @change="autoPredict">
+                                    <option value="0" {% if form_values.get('SeniorCitizen', '0') == '0' %}selected{% endif %}>No</option>
+                                    <option value="1" {% if form_values.get('SeniorCitizen') == '1' %}selected{% endif %}>Yes</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Partner</label>
+                                <select name="Partner" @change="autoPredict">
+                                    <option value="Yes" {% if form_values.get('Partner', 'Yes') == 'Yes' %}selected{% endif %}>Yes</option>
+                                    <option value="No" {% if form_values.get('Partner') == 'No' %}selected{% endif %}>No</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Dependents</label>
+                                <select name="Dependents" @change="autoPredict">
+                                    <option value="Yes" {% if form_values.get('Dependents') == 'Yes' %}selected{% endif %}>Yes</option>
+                                    <option value="No" {% if form_values.get('Dependents', 'No') == 'No' %}selected{% endif %}>No</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section B: Services -->
+                    <div>
+                        <div class="section-header" @click="secB = !secB">
+                            <div class="section-title"><i data-lucide="server"></i> Services & Usage</div>
+                            <i :data-lucide="secB ? 'chevron-down' : 'chevron-right'"></i>
+                        </div>
+                        <div class="section-content" x-show="secB">
+                            <div class="control-group">
+                                <label>Phone Service</label>
+                                <select name="PhoneService" @change="autoPredict">
+                                    <option value="Yes" {% if form_values.get('PhoneService', 'Yes') == 'Yes' %}selected{% endif %}>Yes</option>
+                                    <option value="No" {% if form_values.get('PhoneService') == 'No' %}selected{% endif %}>No</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Multiple Lines</label>
+                                <select name="MultipleLines" @change="autoPredict">
+                                    <option value="No" {% if form_values.get('MultipleLines', 'No') == 'No' %}selected{% endif %}>No</option>
+                                    <option value="Yes" {% if form_values.get('MultipleLines') == 'Yes' %}selected{% endif %}>Yes</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Internet Service</label>
+                                <select name="InternetService" @change="autoPredict">
+                                    <option value="DSL" {% if form_values.get('InternetService', 'DSL') == 'DSL' %}selected{% endif %}>DSL</option>
+                                    <option value="Fiber optic" {% if form_values.get('InternetService') == 'Fiber optic' %}selected{% endif %}>Fiber optic</option>
+                                    <option value="No" {% if form_values.get('InternetService') == 'No' %}selected{% endif %}>No</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Online Security</label>
+                                <select name="OnlineSecurity" @change="autoPredict">
+                                    <option value="No" {% if form_values.get('OnlineSecurity', 'No') == 'No' %}selected{% endif %}>No</option>
+                                    <option value="Yes" {% if form_values.get('OnlineSecurity') == 'Yes' %}selected{% endif %}>Yes</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Online Backup</label>
+                                <select name="OnlineBackup" @change="autoPredict">
+                                    <option value="No" {% if form_values.get('OnlineBackup', 'No') == 'No' %}selected{% endif %}>No</option>
+                                    <option value="Yes" {% if form_values.get('OnlineBackup') == 'Yes' %}selected{% endif %}>Yes</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Device Protection</label>
+                                <select name="DeviceProtection" @change="autoPredict">
+                                    <option value="No" {% if form_values.get('DeviceProtection', 'No') == 'No' %}selected{% endif %}>No</option>
+                                    <option value="Yes" {% if form_values.get('DeviceProtection') == 'Yes' %}selected{% endif %}>Yes</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Tech Support</label>
+                                <select name="TechSupport" x-model="techSupportVal" @change="autoPredict">
+                                    <option value="No">No</option>
+                                    <option value="Yes">Yes</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Streaming TV</label>
+                                <select name="StreamingTV" @change="autoPredict">
+                                    <option value="No" {% if form_values.get('StreamingTV', 'No') == 'No' %}selected{% endif %}>No</option>
+                                    <option value="Yes" {% if form_values.get('StreamingTV') == 'Yes' %}selected{% endif %}>Yes</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Streaming Movies</label>
+                                <select name="StreamingMovies" @change="autoPredict">
+                                    <option value="No" {% if form_values.get('StreamingMovies', 'No') == 'No' %}selected{% endif %}>No</option>
+                                    <option value="Yes" {% if form_values.get('StreamingMovies') == 'Yes' %}selected{% endif %}>Yes</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section C: Subscription -->
+                    <div>
+                        <div class="section-header" @click="secC = !secC">
+                            <div class="section-title"><i data-lucide="credit-card"></i> Subscription & Billing</div>
+                            <i :data-lucide="secC ? 'chevron-down' : 'chevron-right'"></i>
+                        </div>
+                        <div class="section-content" x-show="secC">
+                            <div class="control-group">
+                                <label>Tenure (months)</label>
+                                <div class="slider-container">
+                                    <div x-ref="sliderTenure"></div>
+                                    <div class="slider-val" x-text="tenureVal"></div>
+                                </div>
+                                <input type="hidden" name="tenure" :value="tenureVal">
+                            </div>
+                            <div class="control-group">
+                                <label>Monthly Charges ($)</label>
+                                <div class="slider-container">
+                                    <div x-ref="sliderMonthly"></div>
+                                    <div class="slider-val" x-text="monthlyChargesVal"></div>
+                                </div>
+                                <input type="hidden" name="MonthlyCharges" :value="monthlyChargesVal">
+                            </div>
+                            <div class="control-group">
+                                <label>Contract Type</label>
+                                <select name="Contract" x-model="contractVal" @change="autoPredict">
+                                    <option value="Month-to-month">Month-to-month</option>
+                                    <option value="One year">One year</option>
+                                    <option value="Two year">Two year</option>
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Paperless Billing</label>
+                                <select name="PaperlessBilling" @change="autoPredict">
+                                    <option value="Yes" {% if form_values.get('PaperlessBilling', 'Yes') == 'Yes' %}selected{% endif %}>Yes</option>
+                                    <option value="No" {% if form_values.get('PaperlessBilling') == 'No' %}selected{% endif %}>No</option>
+                                </select>
+                            </div>
+                            <div class="control-group" style="grid-column: span 2;">
+                                <label>Payment Method</label>
+                                <select name="PaymentMethod" @change="autoPredict">
+                                    <option value="Electronic check" {% if form_values.get('PaymentMethod', 'Electronic check') == 'Electronic check' %}selected{% endif %}>Electronic check</option>
+                                    <option value="Mailed check" {% if form_values.get('PaymentMethod') == 'Mailed check' %}selected{% endif %}>Mailed check</option>
+                                    <option value="Bank transfer (automatic)" {% if form_values.get('PaymentMethod') == 'Bank transfer (automatic)' %}selected{% endif %}>Bank transfer (automatic)</option>
+                                    <option value="Credit card (automatic)" {% if form_values.get('PaymentMethod') == 'Credit card (automatic)' %}selected{% endif %}>Credit card (automatic)</option>
+                                </select>
+                            </div>
+                            <input type="hidden" name="TotalChargesOverride" value="">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PANEL 3 - LOG & CAMPAIGNS -->
+                <div class="panel">
+                    <div class="log-panel" id="log-container">
+                        <template x-for="(entry, index) in logEntries" :key="index">
+                            <div class="log-entry animate__animated animate__fadeIn" :class="entry.type">
+                                <div><span class="log-time" x-text="`[`+entry.time+`]`"></span><span class="log-title" x-text="entry.title"></span></div>
+                                <span class="log-detail" x-text="entry.detail"></span>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="campaigns-header"><i data-lucide="zap" style="color: var(--warning);"></i> Retention Simulator</div>
+                    
+                    <div class="campaign-card" :class="{ 'applied': camp1 }" @click="applyCampaign('Loyalty Discount', 1)">
+                        <div class="campaign-info">
+                            <i data-lucide="tag" style="color: var(--accent);"></i>
+                            <span class="campaign-label">Apply 20% Discount</span>
+                        </div>
+                        <div class="campaign-badge">Est. −15% risk</div>
+                    </div>
+
+                    <div class="campaign-card" :class="{ 'applied': camp2 }" @click="applyCampaign('Priority Support', 2)">
+                        <div class="campaign-info">
+                            <i data-lucide="headphones" style="color: var(--safe);"></i>
+                            <span class="campaign-label">Upgrade Priority Support</span>
+                        </div>
+                        <div class="campaign-badge">Est. −10% risk</div>
+                    </div>
+
+                    <div class="campaign-card" :class="{ 'applied': camp3 }" @click="applyCampaign('Contract Extension', 3)">
+                        <div class="campaign-info">
+                            <i data-lucide="calendar" style="color: var(--warning);"></i>
+                            <span class="campaign-label">Extend to Two Year</span>
+                        </div>
+                        <div class="campaign-badge">Est. −12% risk</div>
+                    </div>
+                </div>
+            </div>
+        </form>
+
+        <!-- BOTTOM ROW -->
+        <div class="bottom-row">
+            <div class="panel gauge-container">
+                <div class="trend-title">Risk Gauge</div>
+                <div class="gauge-chart-wrapper">
+                    <canvas id="gaugeChart"></canvas>
+                    <div class="gauge-center">
+                        <div class="gauge-pct" :style="`color: ${getRiskColor(churnPct)}`" x-text="`${Math.round(churnPct)}%`"></div>
+                    </div>
+                </div>
+                <div class="gauge-label" x-text="riskLevel"></div>
+            </div>
+
+            <div class="panel trend-container">
+                <div class="trend-title">Session Trend</div>
+                <canvas id="trendChart"></canvas>
+            </div>
+
+            <div class="metrics-container">
+                <div class="metric-chip">
+                    <div>
+                        <div class="metric-label">Predictions</div>
+                        <div class="metric-sub">this session</div>
+                    </div>
+                    <div class="metric-val" x-text="predictionCount"></div>
+                </div>
+                <div class="metric-chip">
+                    <div>
+                        <div class="metric-label">Campaigns</div>
+                        <div class="metric-sub">applied</div>
+                    </div>
+                    <div class="metric-val" x-text="campaignsApplied"></div>
+                </div>
+                <div class="metric-chip">
+                    <div>
+                        <div class="metric-label">Risk Delta</div>
+                        <div class="metric-sub">latest change</div>
+                    </div>
+                    <div class="metric-val" :style="riskDelta > 0 ? 'color: var(--danger)' : 'color: var(--safe)'" x-text="riskDelta > 0 ? '+'+Math.round(riskDelta)+'%' : Math.round(riskDelta)+'%'"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let gaugeChartInstance = null;
+        let trendChartInstance = null;
+
+        function debounce(fn, delay) {
+            let timer;
+            return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), delay); };
+        }
+
+        document.addEventListener('alpine:init', () => {
+            Alpine.data('churnSim', () => ({
+                secA: false,
+                secB: false,
+                secC: true,
+                
+                churnPct: 0,
+                riskLevel: 'UNKNOWN',
+                riskClass: 'safe',
+                
+                sessionHistory: [],
+                sessionLabels: [],
+                predictionCount: 0,
+                campaignsApplied: 0,
+                riskDelta: 0,
+                lastChurnPct: 0,
+                
+                sessionSeconds: 0,
+                sessionTime: '00:00',
+                logEntries: [],
+                
+                tenureVal: 12,
+                monthlyChargesVal: 70.0,
+                contractVal: 'Month-to-month',
+                techSupportVal: 'No',
+
+                camp1: false,
+                camp2: false,
+                camp3: false,
+                retainedBadge: false,
+
+                autoPredict: null,
+
+                init() {
+                    setInterval(() => {
+                        this.sessionSeconds++;
+                        const m = String(Math.floor(this.sessionSeconds/60)).padStart(2,'0');
+                        const s = String(this.sessionSeconds%60).padStart(2,'0');
+                        this.sessionTime = `${m}:${s}`;
+                    }, 1000);
+
+                    this.addLog('SESSION STARTED', 'Customer profile loaded', 'accent');
+                    
+                    this.autoPredict = debounce(() => { this.submitToAPI() }, 400);
+
+                    // Initialize Sliders
+                    setTimeout(() => {
+                        noUiSlider.create(this.$refs.sliderTenure, {
+                            start: [this.tenureVal],
+                            range: { min: 0, max: 72 },
+                            step: 1
+                        });
+                        this.$refs.sliderTenure.noUiSlider.on('update', (values) => { this.tenureVal = parseInt(values[0]); });
+                        this.$refs.sliderTenure.noUiSlider.on('set', () => { this.autoPredict(); });
+
+                        noUiSlider.create(this.$refs.sliderMonthly, {
+                            start: [this.monthlyChargesVal],
+                            range: { min: 0, max: 200 },
+                            step: 0.1
+                        });
+                        this.$refs.sliderMonthly.noUiSlider.on('update', (values) => { this.monthlyChargesVal = parseFloat(values[0]).toFixed(1); });
+                        this.$refs.sliderMonthly.noUiSlider.on('set', () => { this.autoPredict(); });
+
+                        this.initCharts();
+                        
+                        // Fire initial prediction
+                        this.submitToAPI();
+
+                        if (typeof autoAnimate !== 'undefined') {
+                            autoAnimate(document.getElementById('controls-container'));
+                            autoAnimate(document.getElementById('log-container'));
+                        }
+                    }, 100);
+
+                    // Re-run lucide on DOM updates
+                    this.$watch('secA', () => { setTimeout(() => lucide.createIcons(), 50); });
+                    this.$watch('secB', () => { setTimeout(() => lucide.createIcons(), 50); });
+                    this.$watch('secC', () => { setTimeout(() => lucide.createIcons(), 50); });
+                },
+
+                addLog(title, detail, type='') {
+                    const now = new Date();
+                    const time = now.toTimeString().slice(0,8);
+                    this.logEntries.unshift({ time, title, detail, type });
+                    if (this.logEntries.length > 50) this.logEntries.pop();
+                },
+
+                async submitToAPI() {
+                    const form = document.getElementById('churn-form');
+                    const formData = new FormData(form);
+                    
+                    try {
+                        const response = await fetch(window.location.pathname, {
+                            method: 'POST',
+                            body: formData
+                        });
+                        
+                        const html = await response.text();
+                        const parser = new DOMParser();
+                        const doc = parser.parseFromString(html, 'text/html');
+                        
+                        // Check for backend errors first
+                        const errorDiv = doc.getElementById('api-error-data');
+                        if (errorDiv) {
+                            const errMsg = errorDiv.getAttribute('data-error');
+                            throw new Error(errMsg || "Flask Backend Validation Error");
+                        }
+                        
+                        const dataDiv = doc.getElementById('api-response-data');
+                        
+                        if (dataDiv) {
+                            const probStr = dataDiv.getAttribute('data-prob'); 
+                            this.churnPct = parseFloat(probStr.replace('%', ''));
+                            
+                            this.riskClass = dataDiv.getAttribute('data-class'); // 'risk' or 'safe'
+                            if(this.churnPct <= 40) this.riskClass = 'safe';
+                            else if(this.churnPct <= 70) this.riskClass = 'warning';
+                            else this.riskClass = 'danger';
+
+                            this.riskLevel = dataDiv.getAttribute('data-prediction'); // 'Yes' or 'No'
+                            if(this.churnPct <= 40) this.riskLevel = 'LOW';
+                            else if(this.churnPct <= 70) this.riskLevel = 'MEDIUM';
+                            else this.riskLevel = 'HIGH';
+                            
+                            this.predictionCount++;
+                            if(this.lastChurnPct !== 0) {
+                                this.riskDelta = this.churnPct - this.lastChurnPct;
+                            }
+                            
+                            // Retained badge logic
+                            if (this.lastChurnPct > 80 && this.churnPct < 40) {
+                                this.retainedBadge = true;
+                                setTimeout(() => { this.retainedBadge = false; }, 3000);
+                            }
+
+                            this.lastChurnPct = this.churnPct;
+                            
+                            this.sessionHistory.push(this.churnPct);
+                            if(this.sessionHistory.length > 10) this.sessionHistory.shift();
+                            this.sessionLabels.push('T-' + this.predictionCount);
+                            if(this.sessionLabels.length > 10) this.sessionLabels.shift();
+                            
+                            this.updateCharts();
+                            
+                            const deltaStr = this.riskDelta > 0 ? `+${this.riskDelta.toFixed(1)}%` : `${this.riskDelta.toFixed(1)}%`;
+                            this.addLog('SCAN COMPLETE', `Risk: ${this.churnPct.toFixed(1)}% (${deltaStr})`, this.riskClass);
+                        } else {
+                            throw new Error("No data returned from backend");
+                        }
+                    } catch(err) {
+                        this.addLog('ERROR', err.message || 'API Request failed', 'danger');
+                        console.error("API Error:", err);
+                    }
+                },
+
+                applyCampaign(name, id) {
+                    if (id === 1) {
+                        this.camp1 = true;
+                        let newCharge = this.monthlyChargesVal * 0.8;
+                        this.$refs.sliderMonthly.noUiSlider.set(newCharge);
+                    } else if (id === 2) {
+                        this.camp2 = true;
+                        this.techSupportVal = 'Yes';
+                        this.autoPredict();
+                    } else if (id === 3) {
+                        this.camp3 = true;
+                        this.contractVal = 'Two year';
+                        this.autoPredict();
+                    }
+                    this.campaignsApplied++;
+                    this.addLog('CAMPAIGN DEPLOYED', name, 'safe');
+                },
+
+                getRiskColor(pct) {
+                    if (pct <= 40) return getComputedStyle(document.documentElement).getPropertyValue('--safe');
+                    if (pct <= 70) return getComputedStyle(document.documentElement).getPropertyValue('--warning');
+                    return getComputedStyle(document.documentElement).getPropertyValue('--danger');
+                },
+
+                initCharts() {
+                    const gaugeCtx = document.getElementById('gaugeChart').getContext('2d');
+                    
+                    // Chart text color based on Apple mode
+                    const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    const chartGridColor = isDark ? '#38383a' : '#d2d2d7';
+                    const chartTextColor = isDark ? '#86868b' : '#86868b';
+
+                    gaugeChartInstance = new Chart(gaugeCtx, {
+                        type: 'doughnut',
+                        data: {
+                            datasets: [{
+                                data: [0, 100],
+                                backgroundColor: [this.getRiskColor(0), chartGridColor],
+                                borderWidth: 0,
+                                circumference: 180,
+                                rotation: 270,
+                            }]
+                        },
+                        options: { 
+                            cutout: '80%', 
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: { legend: { display: false }, tooltip: { enabled: false } }, 
+                            animation: { duration: 500 } 
+                        }
+                    });
+
+                    const trendCtx = document.getElementById('trendChart').getContext('2d');
+                    trendChartInstance = new Chart(trendCtx, {
+                        type: 'line',
+                        data: {
+                            labels: [],
+                            datasets: [{
+                                data: [],
+                                borderColor: '#0071e3',
+                                borderWidth: 2,
+                                pointRadius: 3,
+                                pointBackgroundColor: '#0071e3',
+                                fill: true,
+                                backgroundColor: 'rgba(0,113,227,0.1)',
+                                tension: 0.4
+                            }]
+                        },
+                        options: {
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: { min: 0, max: 100, grid: { color: chartGridColor }, ticks: { color: chartTextColor, font: { family: 'inherit' } } },
+                                x: { grid: { display: false }, ticks: { color: chartTextColor, font: { family: 'inherit' } } }
+                            },
+                            plugins: { legend: { display: false } },
+                            animation: { duration: 300 }
+                        }
+                    });
+                },
+
+                updateCharts() {
+                    if (gaugeChartInstance) {
+                        gaugeChartInstance.data.datasets[0].data = [this.churnPct, 100 - this.churnPct];
+                        gaugeChartInstance.data.datasets[0].backgroundColor[0] = this.getRiskColor(this.churnPct);
+                        gaugeChartInstance.update();
+                    }
+                    if (trendChartInstance) {
+                        trendChartInstance.data.labels = [...this.sessionLabels];
+                        trendChartInstance.data.datasets[0].data = [...this.sessionHistory];
+                        trendChartInstance.update();
+                    }
+                }
+            }));
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+        });
+    </script>
+</body>
+</html>
